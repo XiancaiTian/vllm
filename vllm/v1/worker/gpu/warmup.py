@@ -25,6 +25,31 @@ from vllm.v1.worker.gpu.model_runner import GPUModelRunner
 logger = init_logger(__name__)
 
 
+def _set_oscar_warmup_hp_rows(
+    model_runner: GPUModelRunner,
+    scheduler_output: SchedulerOutput,
+    req_ids: list[str],
+) -> None:
+    max_num_rows = model_runner.kv_cache_config.oscar_max_num_seqs
+    if max_num_rows is None:
+        return
+    if len(req_ids) > max_num_rows:
+        raise RuntimeError(
+            "OSCAR warmup requests exceed reserved HP rows: "
+            f"requests={len(req_ids)}, rows={max_num_rows}"
+        )
+    scheduler_output.oscar_hp_row_ids = {
+        req_id: row for row, req_id in enumerate(req_ids)
+    }
+    spec = model_runner.kv_cache_config.kv_cache_groups[0].kv_cache_spec
+    pages_per_request = spec.prefix_tokens // spec.block_size
+    scheduler_output.oscar_prefix_page_ids = {
+        req_id: tuple(range(row * pages_per_request, (row + 1) * pages_per_request))
+        for row, req_id in enumerate(req_ids)
+    }
+    scheduler_output.oscar_shared_hit_tokens = dict.fromkeys(req_ids, 0)
+
+
 def run_mixed_prefill_decode_warmup(
     model_runner: GPUModelRunner,
     worker_execute_model: Callable[[SchedulerOutput], Any],
@@ -102,6 +127,7 @@ def run_mixed_prefill_decode_warmup(
     }
     decode_prefill_output.total_num_scheduled_tokens = decode_prompt_len
     decode_prefill_output.num_common_prefix_blocks = [0] * num_kv_cache_groups
+    _set_oscar_warmup_hp_rows(model_runner, decode_prefill_output, [decode_req_id])
 
     decode_new_blocks = tuple(_alloc_blocks(n) for n in decode_block_deltas)
     cached_decode_req = CachedRequestData.make_empty()
@@ -133,6 +159,9 @@ def run_mixed_prefill_decode_warmup(
     }
     mixed_output.total_num_scheduled_tokens = num_tokens
     mixed_output.num_common_prefix_blocks = [0] * num_kv_cache_groups
+    _set_oscar_warmup_hp_rows(
+        model_runner, mixed_output, [decode_req_id, prefill_req_id]
+    )
 
     cleanup_output = SchedulerOutput.make_empty()
     cleanup_output.finished_req_ids = {decode_req_id, prefill_req_id}
@@ -259,6 +288,7 @@ def warmup_kernels(
     prefill_output.num_scheduled_tokens = {rid: prompt_len for rid in req_ids}
     prefill_output.total_num_scheduled_tokens = prompt_len * num_reqs
     prefill_output.num_common_prefix_blocks = [0] * num_kv_cache_groups
+    _set_oscar_warmup_hp_rows(model_runner, prefill_output, req_ids)
 
     # Disable KV connector for warmup run.
     model_runner.kv_connector.set_disabled(True)
@@ -306,6 +336,7 @@ def warmup_kernels(
             decode_output.num_scheduled_tokens.values()
         )
         decode_output.num_common_prefix_blocks = [0] * num_kv_cache_groups
+        _set_oscar_warmup_hp_rows(model_runner, decode_output, req_ids)
 
         worker_execute_model(decode_output)
         worker_sample_tokens(None)

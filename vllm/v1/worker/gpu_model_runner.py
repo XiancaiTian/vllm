@@ -155,6 +155,7 @@ from vllm.v1.kv_cache_interface import (
     KVCacheSpec,
     KVQuantMode,
     MambaSpec,
+    OscarKVCacheSpec,
     SlidingWindowSpec,
     UniformTypeKVCacheSpecs,
 )
@@ -206,7 +207,10 @@ from vllm.v1.worker.cp_utils import (
 )
 from vllm.v1.worker.dp_utils import coordinate_batch_across_dp
 from vllm.v1.worker.ec_connector_model_runner_mixin import ECConnectorModelRunnerMixin
-from vllm.v1.worker.gpu.attn_utils import _reshape_attention_kv_cache
+from vllm.v1.worker.gpu.attn_utils import (
+    _reshape_attention_kv_cache,
+    _reshape_oscar_kv_cache,
+)
 from vllm.v1.worker.gpu.pool.late_interaction_runner import LateInteractionRunner
 from vllm.v1.worker.gpu_input_batch import CachedRequestState, InputBatch
 from vllm.v1.worker.gpu_ubatch_wrapper import UBatchWrapper
@@ -767,6 +771,13 @@ class GPUModelRunner(
         self.prev_positions = self._make_buffer(self.max_num_reqs, dtype=torch.int64)
         self.num_scheduled_tokens = self._make_buffer(
             self.max_num_reqs, dtype=torch.int32
+        )
+        self.oscar_hp_row_ids = self._make_buffer(self.max_num_reqs, dtype=torch.int32)
+        self.oscar_shared_hit_tokens = self._make_buffer(
+            self.max_num_reqs, dtype=torch.int32
+        )
+        self.oscar_prefix_page_ids = self._make_buffer(
+            self.max_num_reqs, 4, dtype=torch.int32
         )
 
         self.encoder_seq_lens = self._make_buffer(self.max_num_reqs, dtype=torch.int32)
@@ -2032,6 +2043,38 @@ class GPUModelRunner(
         self.query_start_loc.copy_to_gpu()
         query_start_loc = self.query_start_loc.gpu[: num_reqs + 1]
 
+        if self.kv_cache_config.oscar_max_num_seqs is not None:
+            expected_req_ids = set(scheduler_output.num_scheduled_tokens)
+            hp_req_ids = set(scheduler_output.oscar_hp_row_ids)
+            prefix_req_ids = set(scheduler_output.oscar_prefix_page_ids)
+            shared_req_ids = set(scheduler_output.oscar_shared_hit_tokens)
+            if (
+                hp_req_ids != expected_req_ids
+                or prefix_req_ids != expected_req_ids
+                or shared_req_ids != expected_req_ids
+            ):
+                raise RuntimeError(
+                    "OSCAR scheduler output has incomplete BF16 ownership: "
+                    f"expected={sorted(expected_req_ids)}, "
+                    f"hp={sorted(hp_req_ids)}, prefix={sorted(prefix_req_ids)}, "
+                    f"shared={sorted(shared_req_ids)}"
+                )
+            self.oscar_hp_row_ids.np.fill(-1)
+            self.oscar_prefix_page_ids.np.fill(-1)
+            self.oscar_shared_hit_tokens.np.fill(0)
+            for req_id, hp_row in scheduler_output.oscar_hp_row_ids.items():
+                req_index = self.input_batch.req_id_to_index[req_id]
+                self.oscar_hp_row_ids.np[req_index] = hp_row
+                self.oscar_prefix_page_ids.np[req_index] = (
+                    scheduler_output.oscar_prefix_page_ids[req_id]
+                )
+                self.oscar_shared_hit_tokens.np[req_index] = (
+                    scheduler_output.oscar_shared_hit_tokens[req_id]
+                )
+            self.oscar_hp_row_ids.copy_to_gpu()
+            self.oscar_prefix_page_ids.copy_to_gpu()
+            self.oscar_shared_hit_tokens.copy_to_gpu()
+
         # Compute optimistic seq_lens (assumes all draft tokens from previous
         # iteration accepted). Store in optimistic_seq_lens_cpu for use by
         # _build_attention_metadata (max_seq_len) and discard_request_mask.
@@ -2393,6 +2436,21 @@ class GPUModelRunner(
             positions=self.positions[:num_tokens_padded],
             mm_req_doc_ranges=req_doc_ranges,
             rswa_prefix_lens=rswa_prefix_lens,
+            oscar_hp_row_ids=(
+                self.oscar_hp_row_ids.gpu[:num_reqs_padded]
+                if self.kv_cache_config.oscar_max_num_seqs is not None
+                else None
+            ),
+            oscar_prefix_page_ids=(
+                self.oscar_prefix_page_ids.gpu[:num_reqs_padded]
+                if self.kv_cache_config.oscar_max_num_seqs is not None
+                else None
+            ),
+            oscar_shared_hit_tokens=(
+                self.oscar_shared_hit_tokens.gpu[:num_reqs_padded]
+                if self.kv_cache_config.oscar_max_num_seqs is not None
+                else None
+            ),
         )
 
         if self.dcp_world_size > 1:
@@ -7168,7 +7226,9 @@ class GPUModelRunner(
                     continue
                 raw_tensor = kv_cache_raw_tensors[layer_name]
                 packing = layer_packing.get(layer_name)
-                if packing is not None:
+                if isinstance(kv_cache_spec, OscarKVCacheSpec):
+                    num_blocks = self.kv_cache_config.num_blocks
+                elif packing is not None:
                     _, blk_stride = packing
                     num_blocks = raw_tensor.numel() // blk_stride
                 else:
@@ -7212,14 +7272,27 @@ class GPUModelRunner(
                     except (AttributeError, NotImplementedError):
                         kv_cache_stride_order = tuple(range(len(kv_cache_shape)))
                     raw_tensor = kv_cache_raw_tensors[layer_name]
-                    kv_caches[layer_name] = _reshape_attention_kv_cache(
-                        raw_tensor,
-                        kv_cache_spec,
-                        kv_cache_shape,
-                        kv_cache_stride_order,
-                        kernel_num_blocks,
-                        packing,
-                    )
+                    if isinstance(kv_cache_spec, OscarKVCacheSpec):
+                        if kernel_block_size != kv_cache_spec.block_size:
+                            raise ValueError("OSCAR requires kernel block size 16")
+                        assert self.kv_cache_config.oscar_max_num_seqs is not None
+                        kv_caches[layer_name] = _reshape_oscar_kv_cache(
+                            raw_tensor,
+                            kv_cache_spec,
+                            kv_cache_shape,
+                            kv_cache_stride_order,
+                            kernel_num_blocks,
+                            self.kv_cache_config.oscar_max_num_seqs,
+                        )
+                    else:
+                        kv_caches[layer_name] = _reshape_attention_kv_cache(
+                            raw_tensor,
+                            kv_cache_spec,
+                            kv_cache_shape,
+                            kv_cache_stride_order,
+                            kernel_num_blocks,
+                            packing,
+                        )
 
                 elif isinstance(kv_cache_spec, MambaSpec):
                     has_mamba = True
@@ -7415,6 +7488,14 @@ class GPUModelRunner(
         """
         kv_cache_config = deepcopy(kv_cache_config)
         self.kv_cache_config = kv_cache_config
+        for group in kv_cache_config.kv_cache_groups:
+            if isinstance(group.kv_cache_spec, OscarKVCacheSpec):
+                spec = group.kv_cache_spec
+                self.oscar_prefix_page_ids = self._make_buffer(
+                    self.max_num_reqs,
+                    spec.prefix_tokens // spec.block_size,
+                    dtype=torch.int32,
+                )
         self._mamba_bufs = None
         self.may_add_encoder_only_layers_to_kv_cache_config()
         self.maybe_add_kv_sharing_layers_to_kv_cache_groups(kv_cache_config)

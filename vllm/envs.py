@@ -89,6 +89,14 @@ if TYPE_CHECKING:
     VLLM_BATCH_INVARIANT: bool = False
     VLLM_TRITON_ATTN_USE_TD: bool | None = None
     VLLM_GPU_SYNC_CHECK: Literal["warn", "error"] | None = None
+    VLLM_OSCAR_K_ROTATION_PATH: str = ""
+    VLLM_OSCAR_V_ROTATION_PATH: str = ""
+    VLLM_OSCAR_K_CLIP_RATIO: float = 0.96
+    VLLM_OSCAR_V_CLIP_RATIO: float = 0.92
+    VLLM_OSCAR_GROUP_SIZE: int = 128
+    VLLM_OSCAR_PREFIX_TOKENS: int = 64
+    VLLM_OSCAR_RECENT_TOKENS: int = 256
+    VLLM_OSCAR_ABSORB_V_ROTATION: bool = False
     MAX_JOBS: str | None = None
     NVCC_THREADS: str | None = None
     VLLM_USE_PRECOMPILED: bool = False
@@ -594,6 +602,27 @@ environment_variables: dict[str, Callable[[], Any]] = {
     "VLLM_GPU_SYNC_CHECK": env_with_choices(
         "VLLM_GPU_SYNC_CHECK", None, ["warn", "error"]
     ),
+    "VLLM_OSCAR_K_ROTATION_PATH": lambda: os.getenv("VLLM_OSCAR_K_ROTATION_PATH", ""),
+    "VLLM_OSCAR_V_ROTATION_PATH": lambda: os.getenv("VLLM_OSCAR_V_ROTATION_PATH", ""),
+    "VLLM_OSCAR_K_CLIP_RATIO": lambda: float(
+        os.getenv("VLLM_OSCAR_K_CLIP_RATIO", "0.96")
+    ),
+    "VLLM_OSCAR_V_CLIP_RATIO": lambda: float(
+        os.getenv("VLLM_OSCAR_V_CLIP_RATIO", "0.92")
+    ),
+    "VLLM_OSCAR_GROUP_SIZE": lambda: int(os.getenv("VLLM_OSCAR_GROUP_SIZE", "128")),
+    "VLLM_OSCAR_PREFIX_TOKENS": lambda: int(
+        os.getenv("VLLM_OSCAR_PREFIX_TOKENS", "64")
+    ),
+    "VLLM_OSCAR_RECENT_TOKENS": lambda: int(
+        os.getenv("VLLM_OSCAR_RECENT_TOKENS", "256")
+    ),
+    "VLLM_OSCAR_ABSORB_V_ROTATION": lambda: os.getenv(
+        "VLLM_OSCAR_ABSORB_V_ROTATION", "0"
+    )
+    .strip()
+    .lower()
+    in ("1", "true", "yes", "on"),
     # Maximum number of compilation jobs to run in parallel.
     # By default this is the number of CPUs
     "MAX_JOBS": lambda: os.getenv("MAX_JOBS", None),

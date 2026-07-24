@@ -463,6 +463,15 @@ class CommonAttentionMetadata:
     fixed sliding window. None disables R-SWA. The attention backend copies this
     into its own persistent buffer and reads ``rswa_window`` from model config."""
 
+    oscar_hp_row_ids: torch.Tensor | None = None
+    """(batch_size,) stable request-owned rows in OSCAR's BF16 pools."""
+
+    oscar_prefix_page_ids: torch.Tensor | None = None
+    """(batch_size, prefix_pages) scheduler-owned OSCAR BF16 prefix pages."""
+
+    oscar_shared_hit_tokens: torch.Tensor | None = None
+    """(batch_size,) initial locally shared OSCAR cache-hit lengths."""
+
     # WARNING: Deprecated fields. Will be removed in a future release (v0.15.0)
     _seq_lens_cpu: torch.Tensor | None = None
     _num_computed_tokens_cpu: torch.Tensor | None = None
@@ -574,6 +583,9 @@ class CommonAttentionMetadata:
             dcp_local_seq_lens_cpu=maybe_slice_reqs(self.dcp_local_seq_lens_cpu),
             is_prefilling=maybe_slice_reqs(self.is_prefilling),
             rswa_prefix_lens=maybe_slice_reqs(self.rswa_prefix_lens),
+            oscar_hp_row_ids=maybe_slice_reqs(self.oscar_hp_row_ids),
+            oscar_prefix_page_ids=maybe_slice_reqs(self.oscar_prefix_page_ids),
+            oscar_shared_hit_tokens=maybe_slice_reqs(self.oscar_shared_hit_tokens),
         )
 
 

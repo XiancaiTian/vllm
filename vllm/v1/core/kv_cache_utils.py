@@ -30,6 +30,7 @@ from vllm.v1.kv_cache_interface import (
     KVCacheTensor,
     MambaSpec,
     MLAAttentionSpec,
+    OscarKVCacheSpec,
     SlidingWindowMLASpec,
     SlidingWindowSpec,
     UniformTypeKVCacheSpecs,
@@ -136,6 +137,13 @@ class KVCacheBlock:
 
     # Whether the block is a null block that should never be cached.
     is_null: bool = False
+
+    # OSCAR associates the first prefix blocks with BF16 pages and only
+    # exposes later blocks to prefix caching after they have left the recent
+    # window and been demoted to INT2.
+    oscar_prefix_page_id: int | None = None
+    oscar_prefix_ready: bool = False
+    oscar_int2_ready: bool = False
 
     @property
     def block_hash(self) -> BlockHashWithGroupId | None:
@@ -1342,6 +1350,54 @@ def get_kv_cache_config_from_groups(
 
     # Determine how model runners should initialize the KV cache tensors.
     if len(kv_cache_groups) == 1 and isinstance(
+        kv_cache_groups[0].kv_cache_spec, OscarKVCacheSpec
+    ):
+        if vllm_config.cache_config.num_gpu_blocks_override is not None:
+            raise ValueError("OSCAR does not support num_gpu_blocks_override")
+        from vllm.v1.core.oscar_kv_cache import (
+            OscarKVCacheGeometry,
+            plan_oscar_kv_cache,
+        )
+
+        group = kv_cache_groups[0]
+        spec = cast(OscarKVCacheSpec, group.kv_cache_spec)
+        geometry = OscarKVCacheGeometry(
+            num_layers=len(group.layer_names),
+            num_kv_heads=spec.num_kv_heads,
+            head_size=spec.head_size,
+            value_head_size=spec.head_size_v,
+            quant_slot_size=spec.quant_slot_size,
+            group_size=spec.group_size,
+            block_size=spec.block_size,
+            prefix_tokens=spec.prefix_tokens,
+            recent_tokens=spec.recent_tokens,
+            hp_element_size=get_dtype_size(spec.hp_dtype),
+        )
+        plan = plan_oscar_kv_cache(
+            geometry,
+            available_memory,
+            vllm_config.scheduler_config.max_num_seqs,
+            spec.prefix_cache_extra_tokens,
+        )
+        per_layer_size = plan.allocated_bytes // geometry.num_layers
+        assert per_layer_size * geometry.num_layers == plan.allocated_bytes
+        num_blocks = plan.quant_pages
+        kv_cache_tensors = [
+            KVCacheTensor(size=per_layer_size, shared_by=[layer_name])
+            for layer_name in group.layer_names
+        ]
+        logger.info(
+            "OSCAR KV pools: INT2 history=%d tokens (%s), BF16 prefix=%d "
+            "tokens (%s), BF16 recent=%d tokens (%s), unused=%s",
+            plan.quant_slots,
+            format_gib(plan.quant_bytes),
+            plan.prefix_slots,
+            format_gib(plan.prefix_slots * geometry.hp_token_bytes),
+            plan.recent_slots,
+            format_gib(plan.recent_slots * geometry.hp_token_bytes),
+            format_gib(plan.unused_bytes),
+        )
+    elif len(kv_cache_groups) == 1 and isinstance(
         kv_cache_groups[0].kv_cache_spec, UniformTypeKVCacheSpecs
     ):
         # Special case: all layers have the same type of KV cache but with
@@ -1397,6 +1453,12 @@ def get_kv_cache_config_from_groups(
         num_blocks=num_blocks,
         kv_cache_tensors=kv_cache_tensors,
         kv_cache_groups=kv_cache_groups,
+        oscar_max_num_seqs=(
+            vllm_config.scheduler_config.max_num_seqs
+            if len(kv_cache_groups) == 1
+            and isinstance(kv_cache_groups[0].kv_cache_spec, OscarKVCacheSpec)
+            else None
+        ),
     )
 
 
@@ -2129,9 +2191,10 @@ def get_kv_cache_configs(
         kv_cache_config.num_blocks = min_num_blocks
 
         # Shrink tensor size proportionally
-        for tensor in kv_cache_config.kv_cache_tensors:
-            assert tensor.size % num_blocks_old == 0
-            tensor.size = tensor.size // num_blocks_old * min_num_blocks
+        if num_blocks_old != min_num_blocks:
+            for tensor in kv_cache_config.kv_cache_tensors:
+                assert tensor.size % num_blocks_old == 0
+                tensor.size = tensor.size // num_blocks_old * min_num_blocks
 
         if len(kv_cache_config.kv_cache_groups) > 0:
             max_model_len = vllm_config.model_config.max_model_len

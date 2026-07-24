@@ -85,6 +85,7 @@ def kv_cache_uses_per_token_head_scales(kv_cache_dtype: str) -> bool:
 
 class KVCacheSpecKind(str, Enum):
     FULL_ATTENTION = "full_attention"
+    OSCAR = "oscar"
     MLA_ATTENTION = "mla_attention"
     SLIDING_WINDOW = "sliding_window"
     SLIDING_WINDOW_MLA = "sliding_window_mla"
@@ -357,6 +358,69 @@ class TQFullAttentionSpec(FullAttentionSpec):
             "All TQ layers in the same KV cache group must use the same tq_slot_size."
         )
         return replace(merged, tq_slot_size=specs[0].tq_slot_size)
+
+
+@dataclass(frozen=True, kw_only=True)
+class OscarKVCacheSpec(FullAttentionSpec):
+    """Three-pool OSCAR KV cache geometry for one attention layer.
+
+    ``quant_slot_size`` includes packed K/V data and their scale metadata.
+    Prefix and recent tokens use the uncompressed ``hp_dtype`` layout.
+    """
+
+    quant_slot_size: int
+    group_size: int = 128
+    prefix_tokens: int = 64
+    recent_tokens: int = 256
+    prefix_cache_extra_tokens: int = 0
+    hp_dtype: torch.dtype = torch.bfloat16
+
+    def __post_init__(self) -> None:
+        super().__post_init__()
+        positive = {
+            "quant_slot_size": self.quant_slot_size,
+            "group_size": self.group_size,
+        }
+        invalid = [name for name, value in positive.items() if value <= 0]
+        if invalid:
+            raise ValueError(f"OSCAR spec values must be positive: {invalid}")
+        if self.prefix_tokens < 0 or self.recent_tokens < 0:
+            raise ValueError("OSCAR windows must be non-negative")
+        if self.prefix_cache_extra_tokens < 0:
+            raise ValueError("OSCAR extra prefix tokens must be non-negative")
+        if self.prefix_tokens % self.block_size != 0:
+            raise ValueError("OSCAR prefix window must be block aligned")
+        if self.recent_tokens % self.block_size != 0:
+            raise ValueError("OSCAR recent window must be block aligned")
+
+    @property
+    def real_page_size_bytes(self) -> int:
+        return self.block_size * self.num_kv_heads * self.quant_slot_size
+
+    @property
+    def hp_page_size_bytes(self) -> int:
+        return (
+            self.block_size
+            * self.num_kv_heads
+            * (self.head_size + self.head_size_v)
+            * get_dtype_size(self.hp_dtype)
+        )
+
+    def max_memory_usage_bytes(self, vllm_config: VllmConfig) -> int:
+        max_model_len = vllm_config.model_config.max_model_len
+        # This interface describes per-request scheduler block demand. Fixed
+        # BF16 pools are charged once by plan_oscar_kv_cache, not per request.
+        return cdiv(max_model_len, self.block_size) * self.page_size_bytes
+
+    @classmethod
+    def merge(cls, specs: list[Self]) -> Self:
+        assert all(isinstance(spec, cls) for spec in specs), (
+            "All layers in an OSCAR KV cache group must use OscarKVCacheSpec."
+        )
+        assert all(spec == specs[0] for spec in specs[1:]), (
+            "All layers in an OSCAR KV cache group must have identical geometry."
+        )
+        return copy.deepcopy(specs[0])
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -862,6 +926,8 @@ def get_kv_cache_spec_kind(kv_cache_spec: KVCacheSpec) -> KVCacheSpecKind:
         return KVCacheSpecKind.MLA_ATTENTION
     if isinstance(kv_cache_spec, SinkFullAttentionSpec):
         return KVCacheSpecKind.SINK_FULL_ATTENTION
+    if isinstance(kv_cache_spec, OscarKVCacheSpec):
+        return KVCacheSpecKind.OSCAR
     if isinstance(kv_cache_spec, FullAttentionSpec):
         return KVCacheSpecKind.FULL_ATTENTION
     if isinstance(kv_cache_spec, ChunkedLocalAttentionSpec):
@@ -934,6 +1000,8 @@ class KVCacheConfig:
     For models with multiple types of attention, there will be multiple groups,
     see `_get_kv_cache_config_uniform_page_size` for more details.
     """
+    oscar_max_num_seqs: int | None = None
+    """Concurrency used to size OSCAR's fixed BF16 pools."""
 
     @property
     def has_mamba_layers(self) -> bool:

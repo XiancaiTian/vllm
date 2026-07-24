@@ -12,6 +12,7 @@ from vllm.utils.math_utils import cdiv
 from vllm.v1.core.kv_cache_coordinator import get_kv_cache_coordinator
 from vllm.v1.core.kv_cache_metrics import KVCacheMetricsCollector
 from vllm.v1.core.kv_cache_utils import KVCacheBlock
+from vllm.v1.core.single_type_kv_cache_manager import OscarKVCacheManager
 from vllm.v1.kv_cache_interface import (
     AttentionSpec,
     CrossAttentionSpec,
@@ -524,6 +525,8 @@ class KVCacheManager:
         """
         if not self.block_pool.reset_prefix_cache():
             return False
+        for manager in self.coordinator.single_type_managers:
+            manager.reset_prefix_cache()
         if self.log_stats:
             assert self.prefix_cache_stats is not None
             self.prefix_cache_stats.reset = True
@@ -596,6 +599,43 @@ class KVCacheManager:
     def get_block_ids(self, request_id: str) -> tuple[list[int], ...]:
         """Get the block ids of a request."""
         return self.get_blocks(request_id).get_block_ids()
+
+    def get_oscar_hp_row_ids(self, request_ids: Sequence[str]) -> dict[str, int]:
+        """Return stable BF16 pool rows for the requested OSCAR requests."""
+        if self.kv_cache_config.oscar_max_num_seqs is None:
+            return {}
+        assert len(self.coordinator.single_type_managers) == 1
+        manager = self.coordinator.single_type_managers[0]
+        assert isinstance(manager, OscarKVCacheManager)
+        return {
+            request_id: manager.get_hp_row(request_id) for request_id in request_ids
+        }
+
+    def get_oscar_prefix_page_ids(
+        self, request_ids: Sequence[str]
+    ) -> dict[str, tuple[int, ...]]:
+        """Return scheduler-owned BF16 prefix pages for OSCAR requests."""
+        if self.kv_cache_config.oscar_max_num_seqs is None:
+            return {}
+        assert len(self.coordinator.single_type_managers) == 1
+        manager = self.coordinator.single_type_managers[0]
+        assert isinstance(manager, OscarKVCacheManager)
+        return {
+            request_id: manager.get_prefix_page_ids(request_id)
+            for request_id in request_ids
+        }
+
+    def get_oscar_shared_hit_tokens(self, request_ids: Sequence[str]) -> dict[str, int]:
+        """Return initial shared cache-hit lengths for OSCAR requests."""
+        if self.kv_cache_config.oscar_max_num_seqs is None:
+            return {}
+        assert len(self.coordinator.single_type_managers) == 1
+        manager = self.coordinator.single_type_managers[0]
+        assert isinstance(manager, OscarKVCacheManager)
+        return {
+            request_id: manager.get_shared_hit_tokens(request_id)
+            for request_id in request_ids
+        }
 
     def get_block_ids_for_computed_tokens(
         self,

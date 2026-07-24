@@ -27,6 +27,7 @@ from vllm.v1.kv_cache_interface import (
     KVCacheSpec,
     KVQuantMode,
     MambaSpec,
+    OscarKVCacheSpec,
     TQFullAttentionSpec,
     UniformTypeKVCacheSpecs,
 )
@@ -253,6 +254,62 @@ def _reshape_attention_kv_cache(
     return kv_cache.permute(*inv_order)
 
 
+def _reshape_oscar_kv_cache(
+    kv_raw_tensor: torch.Tensor,
+    kv_cache_spec: OscarKVCacheSpec,
+    kv_cache_shape: tuple[int, ...],
+    kv_cache_stride_order: tuple[int, ...],
+    num_blocks: int,
+    max_num_seqs: int,
+) -> list[torch.Tensor]:
+    """Split one accounted allocation into quant, prefix, and recent tensors."""
+    if kv_cache_spec.head_size_v != kv_cache_spec.head_size:
+        raise ValueError("OSCAR requires equal key and value head sizes")
+
+    quant_bytes = num_blocks * kv_cache_spec.page_size_bytes
+    prefix_slots = max_num_seqs * kv_cache_spec.prefix_tokens
+    prefix_slots += (
+        (kv_cache_spec.prefix_cache_extra_tokens + kv_cache_spec.block_size - 1)
+        // kv_cache_spec.block_size
+        * kv_cache_spec.block_size
+    )
+    recent_slots = max_num_seqs * kv_cache_spec.recent_tokens
+    hp_slot_bytes = kv_cache_spec.hp_page_size_bytes // kv_cache_spec.block_size
+    prefix_bytes = prefix_slots * hp_slot_bytes
+    recent_bytes = recent_slots * hp_slot_bytes
+    expected_bytes = quant_bytes + prefix_bytes + recent_bytes
+    if kv_raw_tensor.numel() != expected_bytes:
+        raise RuntimeError(
+            "OSCAR KV allocation size mismatch: "
+            f"actual={kv_raw_tensor.numel()}, expected={expected_bytes}"
+        )
+
+    quant_cache = _reshape_attention_kv_cache(
+        kv_raw_tensor[:quant_bytes],
+        kv_cache_spec,
+        kv_cache_shape,
+        kv_cache_stride_order,
+        num_blocks,
+        None,
+    )
+    hp_shape_tail = (
+        kv_cache_spec.num_kv_heads,
+        2,
+        kv_cache_spec.head_size,
+    )
+    prefix_cache = (
+        kv_raw_tensor[quant_bytes : quant_bytes + prefix_bytes]
+        .view(kv_cache_spec.hp_dtype)
+        .view(prefix_slots, *hp_shape_tail)
+    )
+    recent_cache = (
+        kv_raw_tensor[quant_bytes + prefix_bytes :]
+        .view(kv_cache_spec.hp_dtype)
+        .view(recent_slots, *hp_shape_tail)
+    )
+    return [quant_cache, prefix_cache, recent_cache]
+
+
 def _reshape_kv_cache(
     attn_groups: Sequence[AttentionGroup],
     kv_cache_raw_tensors: dict[str, torch.Tensor],
@@ -290,7 +347,11 @@ def _reshape_kv_cache(
 
             kv_raw_tensor = kv_cache_raw_tensors[layer_name]
             packing = layer_packing.get(layer_name)
-            if packing is not None:
+            if isinstance(kv_cache_spec, OscarKVCacheSpec):
+                if kv_cache_config is None:
+                    raise RuntimeError("OSCAR reshape requires KVCacheConfig")
+                num_blocks = kv_cache_config.num_blocks
+            elif packing is not None:
                 _, blk_stride = packing
                 num_blocks = kv_raw_tensor.numel() // blk_stride
             else:
@@ -312,7 +373,9 @@ def _reshape_kv_cache(
                 layer_cache_dtype = (
                     "auto"
                     if kv_cache_spec.kv_quant_mode == KVQuantMode.NONE
-                    and not isinstance(kv_cache_spec, TQFullAttentionSpec)
+                    and not isinstance(
+                        kv_cache_spec, (TQFullAttentionSpec, OscarKVCacheSpec)
+                    )
                     else cache_dtype
                 )
                 kv_cache_shape = group.backend.get_kv_cache_shape(
@@ -330,14 +393,27 @@ def _reshape_kv_cache(
                 except (AttributeError, NotImplementedError):
                     kv_cache_stride_order = tuple(range(len(kv_cache_shape)))
 
-                kv_caches[layer_name] = _reshape_attention_kv_cache(
-                    kv_raw_tensor,
-                    kv_cache_spec,
-                    kv_cache_shape,
-                    kv_cache_stride_order,
-                    kernel_num_blocks,
-                    packing,
-                )
+                if isinstance(kv_cache_spec, OscarKVCacheSpec):
+                    if kernel_block_size != kv_cache_spec.block_size:
+                        raise ValueError("OSCAR requires kernel block size 16")
+                    assert kv_cache_config.oscar_max_num_seqs is not None
+                    kv_caches[layer_name] = _reshape_oscar_kv_cache(
+                        kv_raw_tensor,
+                        kv_cache_spec,
+                        kv_cache_shape,
+                        kv_cache_stride_order,
+                        kernel_num_blocks,
+                        kv_cache_config.oscar_max_num_seqs,
+                    )
+                else:
+                    kv_caches[layer_name] = _reshape_attention_kv_cache(
+                        kv_raw_tensor,
+                        kv_cache_spec,
+                        kv_cache_shape,
+                        kv_cache_stride_order,
+                        kernel_num_blocks,
+                        packing,
+                    )
 
             elif isinstance(kv_cache_spec, MambaSpec):
                 has_mamba = True
@@ -575,6 +651,9 @@ def build_attn_metadata(
     for_cudagraph_capture: bool = False,
     causal: bool = True,
     rswa_prefix_lens: torch.Tensor | None = None,
+    oscar_hp_row_ids: torch.Tensor | None = None,
+    oscar_prefix_page_ids: torch.Tensor | None = None,
+    oscar_shared_hit_tokens: torch.Tensor | None = None,
 ) -> dict[str, Any]:
     seq_lens = seq_lens[:num_reqs]
     if dcp_local_seq_lens is not None:
@@ -609,6 +688,9 @@ def build_attn_metadata(
             positions=positions,
             mm_req_doc_ranges=mm_req_doc_ranges,
             rswa_prefix_lens=rswa_prefix_lens,
+            oscar_hp_row_ids=oscar_hp_row_ids,
+            oscar_prefix_page_ids=oscar_prefix_page_ids,
+            oscar_shared_hit_tokens=oscar_shared_hit_tokens,
             **common_attn_metadata_extra_kwargs,
         )
 

@@ -1104,6 +1104,17 @@ class Scheduler(SchedulerInterface):
             # the previous and the current steps.
             finished_req_ids=self.finished_req_ids,
             free_encoder_mm_hashes=self.encoder_cache_manager.get_freed_mm_hashes(),
+            oscar_hp_row_ids=self.kv_cache_manager.get_oscar_hp_row_ids(
+                num_scheduled_tokens.keys()
+            ),
+            oscar_prefix_page_ids=self.kv_cache_manager.get_oscar_prefix_page_ids(
+                num_scheduled_tokens.keys()
+            ),
+            oscar_shared_hit_tokens=(
+                self.kv_cache_manager.get_oscar_shared_hit_tokens(
+                    num_scheduled_tokens.keys()
+                )
+            ),
             new_block_ids_to_zero=new_block_ids_to_zero,
             num_spec_tokens_to_schedule=num_spec_tokens_to_schedule,
         )

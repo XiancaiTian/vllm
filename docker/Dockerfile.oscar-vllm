@@ -1,0 +1,9 @@
+FROM docker.m.daocloud.io/vllm/vllm-openai:v0.25.0
+
+RUN uv pip install --system --no-cache tblib ruff==0.14.0
+
+COPY vllm/ /usr/local/lib/python3.12/dist-packages/vllm/
+COPY tests/ /workspace/tests/
+COPY pyproject.toml /workspace/pyproject.toml
+
+WORKDIR /workspace

@@ -1,7 +1,7 @@
 # SPDX-License-Identifier: Apache-2.0
 # SPDX-FileCopyrightText: Copyright contributors to the vLLM project
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import cached_property
 from typing import TYPE_CHECKING
 
@@ -213,6 +213,15 @@ class SchedulerOutput:
     # list of mm_hash strings associated with the encoder outputs to be
     # freed from the encoder cache.
     free_encoder_mm_hashes: list[str]
+
+    # Stable request-owned rows in OSCAR's BF16 prefix/recent pools.
+    oscar_hp_row_ids: dict[str, int] = field(default_factory=dict)
+
+    # Request ID to scheduler-owned BF16 prefix page IDs.
+    oscar_prefix_page_ids: dict[str, tuple[int, ...]] = field(default_factory=dict)
+
+    # Request ID to the initial locally shared OSCAR prefix-cache hit length.
+    oscar_shared_hit_tokens: dict[str, int] = field(default_factory=dict)
 
     # Request IDs that are preempted in this step.
     # Only used for v2 model runner.

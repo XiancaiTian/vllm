@@ -1,0 +1,4 @@
+8b3f2d249d9809677598432c35b2a15eff29e27e602e360764253c22f312ea35  docker/Dockerfile.oscar-vllm
+121591dfb25e7d3116014aeb5b31b805589cc84fe01eb63a7caab61a57041ec5  vllm/v1/attention/backends/oscar_attn.py
+e1c764e685e3fa6a14943249b58edfd33ff5c8b9e3767e09524d0a7a4edd4715  vllm/v1/attention/ops/triton_oscar_prefill.py
+e2a0ab30ec9d0d1b93ec2f222dfb8f4a493eed5654a76c8c77a4c638b2d0c399  tests/quantization/test_oscar.py

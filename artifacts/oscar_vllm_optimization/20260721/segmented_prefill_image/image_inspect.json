@@ -1,0 +1,117 @@
+[
+    {
+        "Id": "sha256:db33e89ace8c789a87a022361e99f582e4b037a668d75ca4e6506b015a28dcef",
+        "RepoTags": [
+            "oscar-vllm:segmented-prefill-20260721"
+        ],
+        "RepoDigests": [
+            "oscar-vllm@sha256:db33e89ace8c789a87a022361e99f582e4b037a668d75ca4e6506b015a28dcef"
+        ],
+        "Comment": "buildkit.dockerfile.v0",
+        "Created": "2026-07-21T02:52:18.327502008Z",
+        "Config": {
+            "Env": [
+                "PATH=/usr/local/nvidia/bin:/usr/local/cuda/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+                "NVARCH=x86_64",
+                "NVIDIA_REQUIRE_CUDA=cuda>=13.0 brand=unknown,driver>=535,driver<536 brand=grid,driver>=535,driver<536 brand=tesla,driver>=535,driver<536 brand=nvidia,driver>=535,driver<536 brand=quadro,driver>=535,driver<536 brand=quadrortx,driver>=535,driver<536 brand=nvidiartx,driver>=535,driver<536 brand=vapps,driver>=535,driver<536 brand=vpc,driver>=535,driver<536 brand=vcs,driver>=535,driver<536 brand=vws,driver>=535,driver<536 brand=cloudgaming,driver>=535,driver<536 brand=unknown,driver>=550,driver<551 brand=grid,driver>=550,driver<551 brand=tesla,driver>=550,driver<551 brand=nvidia,driver>=550,driver<551 brand=quadro,driver>=550,driver<551 brand=quadrortx,driver>=550,driver<551 brand=nvidiartx,driver>=550,driver<551 brand=vapps,driver>=550,driver<551 brand=vpc,driver>=550,driver<551 brand=vcs,driver>=550,driver<551 brand=vws,driver>=550,driver<551 brand=cloudgaming,driver>=550,driver<551 brand=unknown,driver>=565,driver<566 brand=grid,driver>=565,driver<566 brand=tesla,driver>=565,driver<566 brand=nvidia,driver>=565,driver<566 brand=quadro,driver>=565,driver<566 brand=quadrortx,driver>=565,driver<566 brand=nvidiartx,driver>=565,driver<566 brand=vapps,driver>=565,driver<566 brand=vpc,driver>=565,driver<566 brand=vcs,driver>=565,driver<566 brand=vws,driver>=565,driver<566 brand=cloudgaming,driver>=565,driver<566 brand=unknown,driver>=570,driver<571 brand=grid,driver>=570,driver<571 brand=tesla,driver>=570,driver<571 brand=nvidia,driver>=570,driver<571 brand=quadro,driver>=570,driver<571 brand=quadrortx,driver>=570,driver<571 brand=nvidiartx,driver>=570,driver<571 brand=vapps,driver>=570,driver<571 brand=vpc,driver>=570,driver<571 brand=vcs,driver>=570,driver<571 brand=vws,driver>=570,driver<571 brand=cloudgaming,driver>=570,driver<571 brand=unknown,driver>=575,driver<576 brand=grid,driver>=575,driver<576 brand=tesla,driver>=575,driver<576 brand=nvidia,driver>=575,driver<576 brand=quadro,driver>=575,driver<576 brand=quadrortx,driver>=575,driver<576 brand=nvidiartx,driver>=575,driver<576 brand=vapps,driver>=575,driver<576 brand=vpc,driver>=575,driver<576 brand=vcs,driver>=575,driver<576 brand=vws,driver>=575,driver<576 brand=cloudgaming,driver>=575,driver<576",
+                "NV_CUDA_CUDART_VERSION=13.0.96-1",
+                "CUDA_VERSION=13.0.2",
+                "LD_LIBRARY_PATH=/usr/local/nvidia/lib64:/usr/local/cuda/lib64:/usr/local/nvidia/lib:/usr/local/nvidia/lib64:/usr/local/cuda/lib64",
+                "NVIDIA_VISIBLE_DEVICES=all",
+                "NVIDIA_DRIVER_CAPABILITIES=compute,utility",
+                "DEBIAN_FRONTEND=noninteractive",
+                "UV_HTTP_TIMEOUT=500",
+                "UV_INDEX_STRATEGY=unsafe-best-match",
+                "UV_LINK_MODE=copy",
+                "UV_PYTHON_INSTALL_DIR=/opt/uv/python",
+                "UV_CACHE_DIR=/opt/uv/cache",
+                "VLLM_ENABLE_CUDA_COMPATIBILITY=0",
+                "TORCH_CUDA_ARCH_LIST=7.5 8.0 8.6 8.9 9.0 10.0 12.0",
+                "VLLM_USAGE_SOURCE=production-docker-image",
+                "VLLM_BUILD_COMMIT=dd10e03f95f94edbea1975c67ace3a35ec9a8a40",
+                "VLLM_BUILD_PIPELINE=019d130e-464e-4ff7-b84b-492992c0c06b",
+                "VLLM_BUILD_URL=https://buildkite.com/vllm/release-v2/builds/3777",
+                "VLLM_IMAGE_TAG=vllm/vllm-openai:v0.25.0"
+            ],
+            "Entrypoint": [
+                "vllm",
+                "serve"
+            ],
+            "WorkingDir": "/workspace",
+            "Labels": {
+                "ai.vllm.build.commit": "dd10e03f95f94edbea1975c67ace3a35ec9a8a40",
+                "ai.vllm.build.pipeline": "019d130e-464e-4ff7-b84b-492992c0c06b",
+                "ai.vllm.build.url": "https://buildkite.com/vllm/release-v2/builds/3777",
+                "ai.vllm.image.tag": "vllm/vllm-openai:v0.25.0",
+                "maintainer": "NVIDIA CORPORATION <cudatools@nvidia.com>",
+                "org.opencontainers.image.ref.name": "ubuntu",
+                "org.opencontainers.image.revision": "dd10e03f95f94edbea1975c67ace3a35ec9a8a40",
+                "org.opencontainers.image.source": "https://github.com/vllm-project/vllm",
+                "org.opencontainers.image.url": "https://buildkite.com/vllm/release-v2/builds/3777",
+                "org.opencontainers.image.version": "vllm/vllm-openai:v0.25.0"
+            }
+        },
+        "Architecture": "amd64",
+        "Os": "linux",
+        "Size": 8846026525,
+        "RootFS": {
+            "Type": "layers",
+            "Layers": [
+                "sha256:767e56ba346ae714b6e6b816baa839051145ed78cfa0e4524a86cc287b0c4b00",
+                "sha256:a34bd8b26cb282b40938915d45732d898d4d09459cd3be508617c2b02e5f9b39",
+                "sha256:0f09a2d797f7f8a8a702ccc542c861cf6bc25831172c34974865c8387e1d9a20",
+                "sha256:50a43a0352744fd68e68cb9fafee74db9b087024b86ebbc29ba287f40672c319",
+                "sha256:b7ec8fd7c485bbedbe64cbc5a7a810ceabb9156e95c83ba60596ddb9b4955d48",
+                "sha256:f06dbc903b166ef4d50df27fdfdc417ac03da8fc6c68f3d6dcee466ed987eb5e",
+                "sha256:2125b5df425f797fbab407ed4c42bce6b36a5eac6991ca35fbf9e52ecb175ba1",
+                "sha256:fb715ff82bcf9e314d989c80d27e5e67b244fa41b34e833d356c1dbbf46764e6",
+                "sha256:982dd5519c53461feccd07f417a3537d5c8e73d77f00cc0f93f4d43f159e7169",
+                "sha256:f0fd8e9ff074424f06ac1a1ee93f50748b4305275164d69e5d4e34b7bcbd723e",
+                "sha256:281484784a98b6095103486849d55954762b1863b078b6f4dd483de1ff1c97d6",
+                "sha256:48ac7d8bad9ec54d3419f1562f3592d6c24bc6b38e06cf8cf570d5a826620da0",
+                "sha256:dc1eb384b045943fbe5b4ffc427a589a057599810893b094816635c3bfaf94eb",
+                "sha256:dc1eb384b045943fbe5b4ffc427a589a057599810893b094816635c3bfaf94eb",
+                "sha256:1733fdee8573da04f193daec95777779bf85b89988f07f0c9b0a57f562017e8b",
+                "sha256:9078b55575108e051d2aea0014625763c2c3c92bc2e3cda0f94ac0029ab8b9e3",
+                "sha256:1971b3420a0942ca9d93f7b5cad8a77704397f56d51044d0a0aaf3fede31a9e9",
+                "sha256:cf1f35d561db9ea939fece0a02b48a5c55439b5b2ebb2e9ad7e8f76a84f34ad3",
+                "sha256:ad46802dec24ff4390f1d796a401658aca4818cc5b3c282a370cc8feb9a2806a",
+                "sha256:de804c43b8e93e497ca602a15bf95f9ad6fbd8f77acfd3994d56c4582a312600",
+                "sha256:6b99842f0f20e2947509c00c5dda6a313a8c1f7fa97ad3f93a34f1f8234704bb",
+                "sha256:51ed9e990706139d411c4fadce160d78277aff1dbbb0f2bb607f1d23c2ffb2a2",
+                "sha256:e74fe38d4983d8b026338eb2eb6d04c2a216ee3ccafc6ccacda68fb12bd55044",
+                "sha256:8bf7cc9f6c6b1b0be82b226b89a1ea2e8d7a9dd1d780457e6ff78af6f1f128b6",
+                "sha256:5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef",
+                "sha256:26421d73ad4b4bf0f645d7a50ce2b31fb5e809c56295a93c295e166e15ba9b08",
+                "sha256:67ac8071fc0b5c56ac22a1f83b493463ed2fded260ff4d4b42ded2c433a3df49",
+                "sha256:8c8fb35acd82b7fb21f687b3412d760b000c1150d01ccdf83c33e5f30f310b2f",
+                "sha256:4dac2ab2d20d47b39800f8c6a692c67acb9c850caf57bb51d76e284dfb6df845",
+                "sha256:fa777ea7a612250177a5d3264862c01a67719820b5a7993343eaefff4f2c73f4",
+                "sha256:506ad6b799185f751a23ee539bd1cf6b526725b495d77068ba3d35ad19d0f722",
+                "sha256:fdf3c4ee0fc50fd39ca5f95e0c7d65394d667fc46d6eea7fc2872a40fe932f6e",
+                "sha256:df4f1c29374c2acf8954fece02d84c3c8ad508a7d734ce39ffce611e82550e67",
+                "sha256:0b1b597ca8471c3a48e4aa95176706aaaf466cd89b316e986274431632a3f613",
+                "sha256:f3a7bc2428634008c6e9c977d24f7da4c8e1f7c266f9600d0689433ab884f5f4",
+                "sha256:bbd0d3e7cbb913aa276490ff3b1c01f240f9f8378936246f664d4aac9e12447d",
+                "sha256:10e91f6f27ea3a938af4cd84b20053a1a2a545e0ec213d84b4b763fe7282aa58",
+                "sha256:5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef"
+            ]
+        },
+        "Metadata": {
+            "LastTagTime": "2026-07-21T02:52:20.243458816Z"
+        },
+        "Descriptor": {
+            "mediaType": "application/vnd.oci.image.index.v1+json",
+            "digest": "sha256:db33e89ace8c789a87a022361e99f582e4b037a668d75ca4e6506b015a28dcef",
+            "size": 856
+        },
+        "Identity": {
+            "Build": [
+                {
+                    "Ref": "zebnfvp61abron3qcfoix6hes",
+                    "CreatedAt": "2026-07-21T02:52:21.344480367Z"
+                }
+            ]
+        }
+    }
+]

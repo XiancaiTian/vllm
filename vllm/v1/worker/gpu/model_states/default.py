@@ -184,5 +184,8 @@ class DefaultModelState(ModelState):
             mm_req_doc_ranges=req_doc_ranges,
             for_cudagraph_capture=for_capture,
             rswa_prefix_lens=input_batch.prompt_lens,
+            oscar_hp_row_ids=input_batch.oscar_hp_row_ids,
+            oscar_prefix_page_ids=input_batch.oscar_prefix_page_ids,
+            oscar_shared_hit_tokens=input_batch.oscar_shared_hit_tokens,
         )
         return attn_metadata
